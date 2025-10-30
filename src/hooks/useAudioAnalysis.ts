@@ -39,7 +39,12 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
   const sourceNodeRef = useRef<AudioNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
   const beatDetectorRef = useRef<BeatDetector>(new BeatDetector());
+  
+  // Performance: Reusable buffers to prevent GC stutter
+  const frequencyDataRef = useRef<Uint8Array | null>(null);
+  const timeDomainDataRef = useRef<Uint8Array | null>(null);
 
   /**
    * Initialize audio context and analyser
@@ -111,6 +116,12 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       sourceState.stream.getTracks().forEach(track => track.stop());
     }
 
+    // Stop microphone stream
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach(track => track.stop());
+      micStreamRef.current = null;
+    }
+
     // Stop display stream (for tab/system audio)
     if (displayStreamRef.current) {
       displayStreamRef.current.getTracks().forEach(track => track.stop());
@@ -149,8 +160,30 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
     
     const analyser = analyserRef.current;
     const bufferLength = analyser.frequencyBinCount;
-    const frequencyData = new Uint8Array(bufferLength);
-    const timeDomainData = new Uint8Array(bufferLength);
+    
+    // Performance: Reuse buffers instead of allocating on every frame
+    if (!frequencyDataRef.current || frequencyDataRef.current.length !== bufferLength) {
+      frequencyDataRef.current = new Uint8Array(bufferLength);
+    }
+    if (!timeDomainDataRef.current || timeDomainDataRef.current.length !== bufferLength) {
+      timeDomainDataRef.current = new Uint8Array(bufferLength);
+    }
+    
+    const frequencyData = frequencyDataRef.current as Uint8Array;
+    const timeDomainData = timeDomainDataRef.current as Uint8Array;
+
+    // Calculate proper frequency ranges for band analysis
+    const nyquist = audioContextRef.current!.sampleRate / 2;
+    const hzPerBin = nyquist / bufferLength;
+    const freqIndex = (hz: number) => Math.min(bufferLength - 1, Math.round(hz / hzPerBin));
+    
+    // Proper frequency bands
+    const bassStart = freqIndex(20);
+    const bassEnd = freqIndex(250);
+    const midStart = freqIndex(250);
+    const midEnd = freqIndex(2000);
+    const highStart = freqIndex(2000);
+    const highEnd = freqIndex(8000);
 
     if (DEBUG) {
       console.log('📊 Audio Analysis Setup:', {
@@ -158,7 +191,11 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
         bufferLength,
         smoothingTimeConstant: analyser.smoothingTimeConstant,
         minDecibels: analyser.minDecibels,
-        maxDecibels: analyser.maxDecibels
+        maxDecibels: analyser.maxDecibels,
+        sampleRate: audioContextRef.current!.sampleRate,
+        nyquist,
+        hzPerBin,
+        bands: { bass: `${bassStart}-${bassEnd}`, mid: `${midStart}-${midEnd}`, high: `${highStart}-${highEnd}` }
       });
     }
 
@@ -169,8 +206,8 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       }
 
       try {
-        analyser.getByteFrequencyData(frequencyData);
-        analyser.getByteTimeDomainData(timeDomainData);
+        analyser.getByteFrequencyData(new Uint8Array(frequencyData));
+        analyser.getByteTimeDomainData(new Uint8Array(timeDomainData));
       } catch (error) {
         if (DEBUG) console.error('❌ Error getting audio data:', error);
         return;
@@ -190,33 +227,25 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
         }
       }
 
-      // Calculate frequency bands (using same logic as existing threejs project)
-      const bassStart = 0;
-      const bassEnd = Math.floor(bufferLength * 0.1); // 0-10% of frequencies
-      const midStart = bassEnd;
-      const midEnd = Math.floor(bufferLength * 0.5); // 10-50% of frequencies
-      const highStart = midEnd;
-      const highEnd = bufferLength; // 50-100% of frequencies
-
-      // Calculate band levels
+      // Calculate band levels (using proper frequency ranges)
       let bassSum = 0;
       let midSum = 0;
       let highSum = 0;
 
-      for (let i = bassStart; i < bassEnd; i++) {
+      for (let i = bassStart; i <= bassEnd; i++) {
         bassSum += frequencyData[i];
       }
-      for (let i = midStart; i < midEnd; i++) {
+      for (let i = midStart; i <= midEnd; i++) {
         midSum += frequencyData[i];
       }
-      for (let i = highStart; i < highEnd; i++) {
+      for (let i = highStart; i <= highEnd; i++) {
         highSum += frequencyData[i];
       }
 
       // Normalize levels (0-1)
-      const bassLevel = bassSum / (bassEnd - bassStart) / 255;
-      const midLevel = midSum / (midEnd - midStart) / 255;
-      const trebleLevel = highSum / (highEnd - highStart) / 255;
+      const bassLevel = bassSum / Math.max(1, bassEnd - bassStart + 1) / 255;
+      const midLevel = midSum / Math.max(1, midEnd - midStart + 1) / 255;
+      const trebleLevel = highSum / Math.max(1, highEnd - highStart + 1) / 255;
 
       // Calculate average volume
       const volume = (bassLevel + midLevel + trebleLevel) / 3;
@@ -321,11 +350,15 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
 
       cleanup();
 
-      console.log('🎤 Connecting microphone stream...');
+      // Store mic stream for proper cleanup
+      micStreamRef.current = stream;
+
+      if (DEBUG) console.log('🎤 Connecting microphone stream...');
       const source = audioContext.createMediaStreamSource(stream);
       if (analyser) {
         source.connect(analyser);
-        if (DEBUG) console.log('✅ Microphone connected to analyser');
+        analyser.connect(audioContext.destination); // ✅ Complete the audio graph
+        if (DEBUG) console.log('✅ Microphone connected to analyser and destination');
       } else {
         if (DEBUG) console.error('❌ Analyser not available for microphone');
       }
@@ -372,6 +405,7 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       objectUrlRef.current = url;
       audio.src = url;
       audio.crossOrigin = 'anonymous';
+      audio.muted = true; // Prevent double playback
 
       const source = audioContext.createMediaElementSource(audio);
       if (analyser) {
@@ -387,49 +421,6 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
         status: ConnectionStatus.CONNECTED,
         stream: null,
         audioElement: audio,
-        error: null,
-        volume: 0
-      });
-
-      startAnalysis();
-    } catch (error) {
-      setSourceState(prev => ({
-        ...prev,
-        status: ConnectionStatus.ERROR,
-        error: getErrorMessage(error)
-      }));
-    }
-  }, [initializeAudioContext, cleanup, startAnalysis]);
-
-  /**
-   * Connect audio from existing HTMLAudioElement (for backward compatibility)
-   */
-  const connectAudioFromMediaElement = useCallback(async (audioElement: HTMLAudioElement) => {
-    setSourceState(prev => ({
-      ...prev,
-      type: AudioSourceType.FILE,
-      status: ConnectionStatus.CONNECTING,
-      error: null
-    }));
-
-    try {
-      const { audioContext, analyser } = initializeAudioContext();
-      await resumeAudioContext(audioContext);
-
-      cleanup();
-
-      const source = audioContext.createMediaElementSource(audioElement);
-      if (analyser) {
-        source.connect(analyser);
-        analyser.connect(audioContext.destination);
-      }
-      sourceNodeRef.current = source;
-
-      setSourceState({
-        type: AudioSourceType.FILE,
-        status: ConnectionStatus.CONNECTED,
-        stream: null,
-        audioElement,
         error: null,
         volume: 0
       });
@@ -478,14 +469,16 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
     }));
 
     try {
-      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+      const displayStream = await (navigator.mediaDevices as any).getDisplayMedia({
         video: true, // Required even though we only want audio
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
           suppressLocalAudioPlayback: false
-        } as any
+        } as any,
+        // Chromium-only hint; ignored elsewhere
+        preferCurrentTab: true
       });
 
       const audioTracks = displayStream.getAudioTracks();
@@ -495,7 +488,7 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
         console.log('🎥 Display Media Stream:', {
           audioTracks: audioTracks.length,
           videoTracks: videoTracks.length,
-          audioTrackSettings: audioTracks.map(t => ({
+          audioTrackSettings: audioTracks.map((t: MediaStreamTrack) => ({
             kind: t.kind,
             enabled: t.enabled,
             muted: t.muted,
@@ -506,7 +499,7 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       }
 
       if (audioTracks.length === 0) {
-        displayStream.getTracks().forEach(track => track.stop());
+        displayStream.getTracks().forEach((track: MediaStreamTrack) => track.stop());
         throw new Error(
           'No audio track found. Please make sure to check the "Share audio" checkbox when selecting your tab/screen.'
         );
@@ -521,18 +514,28 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       const audioStream = new MediaStream(audioTracks);
       displayStreamRef.current = displayStream;
 
-      console.log('🔊 Connecting audio stream to analyser...');
+      if (DEBUG) console.log('🔊 Connecting audio stream to analyser...');
       const source = audioContext.createMediaStreamSource(audioStream);
       if (analyser) {
         source.connect(analyser);
-        if (DEBUG) console.log('✅ Audio stream connected to analyser');
+        analyser.connect(audioContext.destination); // ✅ Complete the audio graph
+        if (DEBUG) console.log('✅ Audio stream connected to analyser and destination');
       } else {
         if (DEBUG) console.error('❌ Analyser not available for audio stream');
       }
       sourceNodeRef.current = source;
 
       // Handle stream ending (user stops sharing)
+      audioTracks.forEach((track: MediaStreamTrack) => {
+        track.onended = () => {
+          if (DEBUG) console.log('🎥 Audio track ended, disconnecting...');
+          disconnect();
+        };
+      });
+      
+      // Also listen to video track for comprehensive cleanup
       displayStream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (DEBUG) console.log('🎥 Video track ended, disconnecting...');
         disconnect();
       });
 
@@ -570,12 +573,7 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
     return connectDisplayAudio('system');
   }, [connectDisplayAudio]);
 
-  /**
-   * Legacy method for backward compatibility with existing threejs code
-   */
-  const connectMic = useCallback(() => {
-    return connectMicrophone();
-  }, [connectMicrophone]);
+  // (Removed legacy connectAudioFromMediaElement and connectMic aliases)
 
   /**
    * Disconnect current audio source
@@ -606,8 +604,12 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
   useEffect(() => {
     return () => {
       cleanup();
-      if (audioContextRef.current) {
-        audioContextRef.current.close();
+      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+        try {
+          audioContextRef.current.close();
+        } catch {
+          // already closed
+        }
       }
     };
   }, [cleanup]);
@@ -642,8 +644,6 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
     // Legacy interface for backward compatibility with existing threejs code
     audioData,
     isConnected: sourceState.status === ConnectionStatus.CONNECTED,
-    connectAudioFromMediaElement,
-    connectMic,
     disconnectAudio
   };
 };

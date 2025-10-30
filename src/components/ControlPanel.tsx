@@ -1,71 +1,75 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, RotateCcw, Settings } from 'lucide-react';
-import type { SceneSettings, SceneElementsVisibility } from './r3f/Scene3D';
-import type { EffectSettings } from './effects/EffectsManager';
-import { defaultEffectSettings } from './effects/EffectsManager';
+import { useAudioVisualizer } from '../contexts/AudioVisualizerContext';
 import { AudioSourceSelector } from './AudioSourceSelector';
 import { StatusIndicator } from './StatusIndicator';
-import type { AudioSourceState, BrowserCapabilities } from '../types/audio';
+import type { EffectSettings } from './effects/EffectsManager';
 import './ControlPanel.css';
 
-interface ControlPanelProps {
-  // Enhanced audio controls
-  sourceState: AudioSourceState;
-  capabilities: BrowserCapabilities;
-  onSelectMicrophone: () => void;
-  onSelectFile: (file: File) => void;
-  onSelectBrowserTab: () => void;
-  onSelectSystemAudio: () => void;
-  onDisconnect: () => void;
+export function ControlPanel() {
+  // Get all state and controls from context
+  const {
+    sourceState,
+    capabilities,
+    audioData,
+    audioContext,
+    connectAudioFile,
+    connectMicrophone,
+    connectBrowserTab,
+    connectSystemAudio,
+    disconnect,
+    currentSettings,
+    setCurrentSettings,
+    sceneVisibility,
+    setSceneVisibility,
+    effectSettings,
+    setEffectSettings,
+    cameraState,
+    setCameraState,
+    resetToDefaults
+  } = useAudioVisualizer();
 
-  // Legacy audio controls (for backward compatibility)
-  onLoadAudio?: (file: File) => void;
-  onUseMic?: () => void;
-  onStopAudio?: () => void;
-
-  // Audio levels
-  audioLevels: {
-    bass: number;
-    mid: number;
-    treble: number;
-    beatDetected: boolean;
+  // Wrapper handlers for audio source selection
+  const handleAudioFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await connectAudioFile(file);
+    } catch (error) {
+      console.error('Error loading audio file:', error);
+    }
   };
 
-  // Scene settings
-  sceneSettings: SceneSettings;
-  onSceneSettingsChange: (settings: SceneSettings) => void;
+  const handleMicrophone = async () => {
+    try {
+      await connectMicrophone();
+    } catch (error) {
+      console.error('Error connecting microphone:', error);
+    }
+  };
 
-  // Scene visibility
-  sceneVisibility: SceneElementsVisibility;
-  onSceneVisibilityChange: (visibility: SceneElementsVisibility) => void;
+  const handleBrowserTab = async () => {
+    try {
+      await connectBrowserTab();
+    } catch (error) {
+      console.error('Error connecting browser tab:', error);
+    }
+  };
 
-  // Effect settings
-  effectSettings: EffectSettings;
-  onEffectSettingsChange: (settings: EffectSettings) => void;
+  const handleSystemAudio = async () => {
+    try {
+      await connectSystemAudio();
+    } catch (error) {
+      console.error('Error connecting system audio:', error);
+    }
+  };
 
-  // Camera presets
-  cameraState: number;
-  onCameraStateChange: (state: number) => void;
-}
-
-export function ControlPanel({
-  sourceState,
-  capabilities,
-  onSelectMicrophone,
-  onSelectFile,
-  onSelectBrowserTab,
-  onSelectSystemAudio,
-  onDisconnect,
-  audioLevels,
-  sceneSettings,
-  onSceneSettingsChange,
-  sceneVisibility,
-  onSceneVisibilityChange,
-  effectSettings,
-  onEffectSettingsChange,
-  cameraState,
-  onCameraStateChange
-}: ControlPanelProps) {
+  // Audio levels for display
+  const audioLevels = {
+    bass: audioData.bassLevel,
+    mid: audioData.midLevel,
+    treble: audioData.trebleLevel,
+    beatDetected: audioData.beatDetected
+  };
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     audio: true,
     scene: true,
@@ -77,19 +81,11 @@ export function ControlPanel({
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const resetAll = () => {
-    onEffectSettingsChange(defaultEffectSettings);
-    onSceneVisibilityChange({
-      centralSphere: true,
-      ringOfDots: true,
-      particles: true,
-      connectionLines: true
-    });
-    onCameraStateChange(0);
-  };
+  // Use the context's reset function
+  const resetAll = resetToDefaults;
 
   const updateEffectSetting = (category: keyof EffectSettings, key: string, value: any) => {
-    onEffectSettingsChange({
+    setEffectSettings({
       ...effectSettings,
       [category]: {
         ...effectSettings[category],
@@ -119,11 +115,11 @@ export function ControlPanel({
           currentSource={sourceState.type}
           status={sourceState.status}
           capabilities={capabilities}
-          onSelectMicrophone={onSelectMicrophone}
-          onSelectFile={onSelectFile}
-          onSelectBrowserTab={onSelectBrowserTab}
-          onSelectSystemAudio={onSelectSystemAudio}
-          onDisconnect={onDisconnect}
+          onSelectMicrophone={handleMicrophone}
+          onSelectFile={handleAudioFile}
+          onSelectBrowserTab={handleBrowserTab}
+          onSelectSystemAudio={handleSystemAudio}
+          onDisconnect={disconnect}
         />
 
         {/* Status Indicator */}
@@ -132,6 +128,10 @@ export function ControlPanel({
           status={sourceState.status}
           error={sourceState.error}
           volume={sourceState.volume}
+          capabilities={capabilities}
+          audioContextState={audioContext?.state ?? null}
+          sampleRate={audioContext?.sampleRate ?? null}
+          hasAudioTrack={Boolean(sourceState.stream && sourceState.stream.getAudioTracks && sourceState.stream.getAudioTracks().length > 0)}
         />
 
         {/* Audio Levels */}
@@ -157,19 +157,19 @@ export function ControlPanel({
           <div className="button-row">
             <button
               className={`preset-btn ${cameraState === 0 ? 'active' : ''}`}
-              onClick={() => onCameraStateChange(0)}
+                onClick={() => setCameraState(0)}
             >
               Far (200u)
             </button>
             <button
               className={`preset-btn ${cameraState === 1 ? 'active' : ''}`}
-              onClick={() => onCameraStateChange(1)}
+                onClick={() => setCameraState(1)}
             >
               Mid (80u)
             </button>
             <button
               className={`preset-btn ${cameraState === 2 ? 'active' : ''}`}
-              onClick={() => onCameraStateChange(2)}
+                onClick={() => setCameraState(2)}
             >
               Close (50u)
             </button>
@@ -180,27 +180,27 @@ export function ControlPanel({
         <div className="control-subsection">
           <Slider
             label="Particle Count"
-            value={sceneSettings.particleCount}
+            value={currentSettings.particleCount}
             min={10}
             max={500}
             step={10}
-            onChange={(value) => onSceneSettingsChange({ ...sceneSettings, particleCount: value })}
+            onChange={(value) => setCurrentSettings({ ...currentSettings, particleCount: value })}
           />
           <Slider
             label="Particle Radius"
-            value={sceneSettings.particleRadius}
+            value={currentSettings.particleRadius}
             min={3}
             max={15}
             step={0.5}
-            onChange={(value) => onSceneSettingsChange({ ...sceneSettings, particleRadius: value })}
+            onChange={(value) => setCurrentSettings({ ...currentSettings, particleRadius: value })}
           />
           <Slider
             label="Connection Distance"
-            value={sceneSettings.maxLineDistance}
+            value={currentSettings.maxLineDistance}
             min={0.5}
             max={8}
             step={0.5}
-            onChange={(value) => onSceneSettingsChange({ ...sceneSettings, maxLineDistance: value })}
+            onChange={(value) => setCurrentSettings({ ...currentSettings, maxLineDistance: value })}
           />
         </div>
 
@@ -210,22 +210,22 @@ export function ControlPanel({
           <Toggle
             label="Central Sphere"
             checked={sceneVisibility.centralSphere}
-            onChange={(checked) => onSceneVisibilityChange({ ...sceneVisibility, centralSphere: checked })}
+            onChange={(checked) => setSceneVisibility({ ...sceneVisibility, centralSphere: checked })}
           />
           <Toggle
             label="Ring of Dots"
             checked={sceneVisibility.ringOfDots}
-            onChange={(checked) => onSceneVisibilityChange({ ...sceneVisibility, ringOfDots: checked })}
+            onChange={(checked) => setSceneVisibility({ ...sceneVisibility, ringOfDots: checked })}
           />
           <Toggle
             label="Particles"
             checked={sceneVisibility.particles}
-            onChange={(checked) => onSceneVisibilityChange({ ...sceneVisibility, particles: checked })}
+            onChange={(checked) => setSceneVisibility({ ...sceneVisibility, particles: checked })}
           />
           <Toggle
             label="Connection Lines"
             checked={sceneVisibility.connectionLines}
-            onChange={(checked) => onSceneVisibilityChange({ ...sceneVisibility, connectionLines: checked })}
+            onChange={(checked) => setSceneVisibility({ ...sceneVisibility, connectionLines: checked })}
           />
         </div>
       </Section>

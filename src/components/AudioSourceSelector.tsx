@@ -81,9 +81,9 @@ export const AudioSourceSelector: React.FC<AudioSourceSelectorProps> = ({
         {/* Browser Tab Button */}
         <button
           onClick={onSelectBrowserTab}
-          disabled={isDisabled || !capabilities.canCaptureTabAudio}
+          disabled={isDisabled || !capabilities.hasGetDisplayMedia}
           className={getButtonClass(AudioSourceType.BROWSER_TAB)}
-          title={!capabilities.canCaptureTabAudio ? 'Tab audio not supported' : 'Capture browser tab audio'}
+          title={!capabilities.hasGetDisplayMedia ? 'Screen sharing not available' : 'Capture browser tab audio'}
         >
           <span className="source-icon">🌐</span>
           <span className="source-label">Browser Tab</span>

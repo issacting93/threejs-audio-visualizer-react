@@ -1,18 +1,27 @@
 import React from 'react';
 import { AudioSourceType, ConnectionStatus } from '../types/audio';
+import type { BrowserCapabilities } from '../types/audio';
 
 interface StatusIndicatorProps {
   sourceType: AudioSourceType;
   status: ConnectionStatus;
   error: string | null;
   volume: number;
+  capabilities?: BrowserCapabilities;
+  audioContextState?: AudioContextState | null;
+  sampleRate?: number | null;
+  hasAudioTrack?: boolean | null;
 }
 
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   sourceType,
   status,
   error,
-  volume
+  volume,
+  capabilities,
+  audioContextState,
+  sampleRate,
+  hasAudioTrack
 }) => {
   const getSourceLabel = () => {
     switch (sourceType) {
@@ -186,6 +195,70 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
           </p>
         </div>
       )}
+
+      {/* Diagnostics Badges */}
+      <div style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '0.5rem',
+        marginBottom: '0.5rem'
+      }}>
+        {/* API support */}
+        {capabilities && (
+          <span style={{
+            fontSize: '0.7rem',
+            padding: '0.25rem 0.5rem',
+            borderRadius: '0.375rem',
+            backgroundColor: capabilities.hasGetDisplayMedia ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
+            border: `1px solid ${capabilities.hasGetDisplayMedia ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'}`,
+            color: capabilities.hasGetDisplayMedia ? '#34d399' : '#fca5a5'
+          }}>
+            getDisplayMedia: {capabilities.hasGetDisplayMedia ? 'yes' : 'no'}
+          </span>
+        )}
+
+        {/* Audio track presence (for tab/system) */}
+        {(sourceType === AudioSourceType.BROWSER_TAB || sourceType === AudioSourceType.SYSTEM_AUDIO) && (
+          <span style={{
+            fontSize: '0.7rem',
+            padding: '0.25rem 0.5rem',
+            borderRadius: '0.375rem',
+            backgroundColor: hasAudioTrack ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
+            border: `1px solid ${hasAudioTrack ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)'}`,
+            color: hasAudioTrack ? '#34d399' : '#fca5a5'
+          }}>
+            audioTrack: {hasAudioTrack ? 'yes' : 'no'}
+          </span>
+        )}
+
+        {/* Context state */}
+        {audioContextState && (
+          <span style={{
+            fontSize: '0.7rem',
+            padding: '0.25rem 0.5rem',
+            borderRadius: '0.375rem',
+            backgroundColor: audioContextState === 'running' ? 'rgba(16,185,129,0.15)' : 'rgba(59,130,246,0.15)',
+            border: `1px solid ${audioContextState === 'running' ? 'rgba(16,185,129,0.35)' : 'rgba(59,130,246,0.35)'}`,
+            color: audioContextState === 'running' ? '#34d399' : '#93c5fd'
+          }}>
+            ctx: {audioContextState}
+          </span>
+        )}
+
+        {/* Sample rate */}
+        {typeof sampleRate === 'number' && sampleRate > 0 && (
+          <span style={{
+            fontSize: '0.7rem',
+            padding: '0.25rem 0.5rem',
+            borderRadius: '0.375rem',
+            backgroundColor: 'rgba(99,102,241,0.15)',
+            border: '1px solid rgba(99,102,241,0.35)',
+            color: '#a5b4fc'
+          }}>
+            {Math.round(sampleRate)} Hz
+          </span>
+        )}
+      </div>
 
       {/* Help Text */}
       {helpText && !error && (
