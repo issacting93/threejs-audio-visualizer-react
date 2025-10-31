@@ -50,10 +50,12 @@ export default function CameraShakeEffect({
       isInitialized.current = true;
     }
 
-    const baseDirection = originalPosition.current.clone();
-    if (baseDirection.lengthSq() === 0) {
-      baseDirection.copy(camera.position);
-    }
+    const hasActiveShake =
+      enabled && (currentShake.current.lengthSq() > 1e-6 || targetShake.current.lengthSq() > 1e-6);
+
+    const referencePosition = hasActiveShake ? originalPosition.current : camera.position;
+    const baseDirection = referencePosition.clone();
+
     if (baseDirection.lengthSq() === 0) {
       baseDirection.set(0, 0, 1);
     } else {
@@ -64,11 +66,14 @@ export default function CameraShakeEffect({
 
     if (originalPosition.current.distanceToSquared(nextBasePosition) > 1e-6) {
       originalPosition.current.copy(nextBasePosition);
-      currentShake.current.set(0, 0, 0);
-      targetShake.current.set(0, 0, 0);
-      camera.position.copy(nextBasePosition);
+
+      if (hasActiveShake) {
+        camera.position.copy(nextBasePosition).add(currentShake.current);
+      } else {
+        camera.position.copy(nextBasePosition);
+      }
     }
-  }, [cameraDistance, camera]);
+  }, [cameraDistance, camera, enabled]);
 
   useFrame(() => {
     if (!enabled) {

@@ -289,29 +289,15 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
         }
       }
 
-      setAnalysisData(prev => {
-        const nextFrequencyData =
-          prev && prev.frequencyData.length === frequencyData.length
-            ? prev.frequencyData
-            : new Uint8Array(frequencyData.length);
-        nextFrequencyData.set(frequencyData);
-
-        const nextTimeDomainData =
-          prev && prev.timeDomainData.length === timeDomainData.length
-            ? prev.timeDomainData
-            : new Uint8Array(timeDomainData.length);
-        nextTimeDomainData.set(timeDomainData);
-
-        return {
-          frequencyData: nextFrequencyData,
-          timeDomainData: nextTimeDomainData,
-          averageVolume: volume,
-          bassLevel,
-          midLevel,
-          trebleLevel,
-          volume,
-          beatDetected
-        };
+      setAnalysisData({
+        frequencyData,
+        timeDomainData,
+        averageVolume: volume,
+        bassLevel,
+        midLevel,
+        trebleLevel,
+        volume,
+        beatDetected
       });
 
       setSourceState(prev => ({ ...prev, volume }));
