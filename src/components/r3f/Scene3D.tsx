@@ -99,6 +99,7 @@ export function Scene3D({
           particleSystemRef={particleSystemRef}
           audioData={audioData}
           settings={effectSettings}
+          cameraDistance={settings.cameraDistance}
         />
 
         {/* Post-processing effects */}

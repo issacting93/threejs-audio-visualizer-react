@@ -78,12 +78,14 @@ interface EffectsManagerProps {
     beatDetected: boolean;
   };
   settings?: Partial<EffectSettings>;
+  cameraDistance?: number;
 }
 
 export default function EffectsManager({
   particleSystemRef,
   audioData,
-  settings = {}
+  settings = {},
+  cameraDistance
 }: EffectsManagerProps) {
   // Merge provided settings with defaults
   const effectSettings: EffectSettings = {
@@ -127,6 +129,7 @@ export default function EffectsManager({
         intensity={effectSettings.cameraShake.intensity}
         threshold={effectSettings.cameraShake.threshold}
         smoothing={effectSettings.cameraShake.smoothing}
+        cameraDistance={cameraDistance}
       />
       
       <ParticleConnectionsEffect
