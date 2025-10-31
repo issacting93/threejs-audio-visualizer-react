@@ -27,7 +27,8 @@ export default function ParticleConnectionsEffect({
 }: ParticleConnectionsEffectProps) {
   const lineSegmentsRef = useRef<THREE.LineSegments>(null);
   const linesGeometry = useRef<THREE.BufferGeometry>(new THREE.BufferGeometry());
-  
+  const positionAttributeRef = useRef<THREE.BufferAttribute | null>(null);
+
   // Create line material
   const lineMaterial = useMemo(() => {
     return new THREE.LineBasicMaterial({
@@ -38,12 +39,46 @@ export default function ParticleConnectionsEffect({
     });
   }, [opacity]);
 
+  useEffect(() => {
+    return () => {
+      lineMaterial.dispose();
+    };
+  }, [lineMaterial]);
+
   // Initialize empty geometry
   useEffect(() => {
+    const geometry = linesGeometry.current;
+    if (!geometry) return;
+
     const positions = new Float32Array(maxConnections * 6); // 2 points per line, 3 coords per point
-    linesGeometry.current.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    linesGeometry.current.setDrawRange(0, 0); // Start with no lines drawn
+    const positionAttribute = new THREE.BufferAttribute(positions, 3);
+
+    geometry.setAttribute('position', positionAttribute);
+    geometry.setDrawRange(0, 0); // Start with no lines drawn
+    positionAttributeRef.current = positionAttribute;
+
+    return () => {
+      if (positionAttributeRef.current === positionAttribute) {
+        positionAttributeRef.current = null;
+      }
+      if (geometry.getAttribute('position') === positionAttribute) {
+        geometry.deleteAttribute('position');
+      }
+    };
   }, [maxConnections]);
+
+  useEffect(() => {
+    const geometry = linesGeometry.current;
+    return () => {
+      if (geometry) {
+        if (positionAttributeRef.current) {
+          geometry.deleteAttribute('position');
+          positionAttributeRef.current = null;
+        }
+        geometry.dispose();
+      }
+    };
+  }, []);
 
   useFrame(() => {
     if (!enabled || !particleSystemRef.current || !linesGeometry.current) return;

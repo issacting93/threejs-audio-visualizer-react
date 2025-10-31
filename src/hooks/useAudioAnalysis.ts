@@ -57,15 +57,16 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       analyserRef.current.smoothingTimeConstant = 0.8;
       analyserRef.current.minDecibels = -90;
       analyserRef.current.maxDecibels = -10;
-    if (DEBUG) {
-      console.log('📡 Analyser created with settings:', {
-        fftSize: analyserRef.current.fftSize,
-        frequencyBinCount: analyserRef.current.frequencyBinCount,
-        smoothingTimeConstant: analyserRef.current.smoothingTimeConstant,
-        minDecibels: analyserRef.current.minDecibels,
-        maxDecibels: analyserRef.current.maxDecibels
-      });
-    }
+
+      if (DEBUG) {
+        console.log('📡 Analyser created with settings:', {
+          fftSize: analyserRef.current.fftSize,
+          frequencyBinCount: analyserRef.current.frequencyBinCount,
+          smoothingTimeConstant: analyserRef.current.smoothingTimeConstant,
+          minDecibels: analyserRef.current.minDecibels,
+          maxDecibels: analyserRef.current.maxDecibels
+        });
+      }
     }
     return { audioContext: audioContextRef.current, analyser: analyserRef.current };
   }, [fftSize]);
@@ -169,8 +170,8 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       timeDomainDataRef.current = new Uint8Array(bufferLength);
     }
     
-    const frequencyData = frequencyDataRef.current as Uint8Array;
-    const timeDomainData = timeDomainDataRef.current as Uint8Array;
+    const frequencyData = frequencyDataRef.current as Uint8Array<ArrayBuffer>;
+    const timeDomainData = timeDomainDataRef.current as Uint8Array<ArrayBuffer>;
 
     // Calculate proper frequency ranges for band analysis
     const nyquist = audioContextRef.current!.sampleRate / 2;
@@ -206,8 +207,8 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       }
 
       try {
-        analyser.getByteFrequencyData(new Uint8Array(frequencyData));
-        analyser.getByteTimeDomainData(new Uint8Array(timeDomainData));
+        analyser.getByteFrequencyData(frequencyData);
+        analyser.getByteTimeDomainData(timeDomainData);
       } catch (error) {
         if (DEBUG) console.error('❌ Error getting audio data:', error);
         return;
@@ -289,8 +290,8 @@ export const useAudioAnalysis = (fftSize: number = 256) => {
       }
 
       setAnalysisData({
-        frequencyData: new Uint8Array(frequencyData),
-        timeDomainData: new Uint8Array(timeDomainData),
+        frequencyData,
+        timeDomainData,
         averageVolume: volume,
         bassLevel,
         midLevel,

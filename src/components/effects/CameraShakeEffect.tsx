@@ -14,6 +14,7 @@ interface CameraShakeEffectProps {
   intensity?: number;
   threshold?: number;
   smoothing?: number;
+  cameraDistance?: number;
 }
 
 export default function CameraShakeEffect({
@@ -21,7 +22,8 @@ export default function CameraShakeEffect({
   enabled = true,
   intensity = 0.5,
   threshold = 0.3,
-  smoothing = 0.1
+  smoothing = 0.1,
+  cameraDistance
 }: CameraShakeEffectProps) {
   const { camera } = useThree();
   const originalPosition = useRef<THREE.Vector3>(new THREE.Vector3());
@@ -37,10 +39,53 @@ export default function CameraShakeEffect({
     }
   }, [camera]);
 
+  // Keep original position in sync with external camera distance updates
+  useEffect(() => {
+    if (cameraDistance === undefined) {
+      return;
+    }
+
+    if (!isInitialized.current) {
+      originalPosition.current.copy(camera.position);
+      isInitialized.current = true;
+    }
+
+    const hasActiveShake =
+      enabled && (currentShake.current.lengthSq() > 1e-6 || targetShake.current.lengthSq() > 1e-6);
+
+    const referencePosition = hasActiveShake ? originalPosition.current : camera.position;
+    const baseDirection = referencePosition.clone();
+
+    if (baseDirection.lengthSq() === 0) {
+      baseDirection.set(0, 0, 1);
+    } else {
+      baseDirection.normalize();
+    }
+
+    const nextBasePosition = baseDirection.multiplyScalar(cameraDistance);
+
+    if (originalPosition.current.distanceToSquared(nextBasePosition) > 1e-6) {
+      originalPosition.current.copy(nextBasePosition);
+
+      if (hasActiveShake) {
+        camera.position.copy(nextBasePosition).add(currentShake.current);
+      } else {
+        camera.position.copy(nextBasePosition);
+      }
+    }
+  }, [cameraDistance, camera, enabled]);
+
   useFrame(() => {
     if (!enabled) {
-      // Reset camera to original position when disabled
-      camera.position.copy(originalPosition.current);
+      const hasActiveShake =
+        currentShake.current.lengthSq() > 1e-6 || targetShake.current.lengthSq() > 1e-6;
+
+      if (hasActiveShake) {
+        camera.position.copy(originalPosition.current);
+      } else if (camera.position.distanceToSquared(originalPosition.current) > 1e-6) {
+        originalPosition.current.copy(camera.position);
+      }
+
       currentShake.current.set(0, 0, 0);
       targetShake.current.set(0, 0, 0);
       return;
